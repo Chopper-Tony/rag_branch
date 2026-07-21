@@ -1,0 +1,16 @@
+backend/venv
+.venv/
+frontend/node_modules
+/venv
+/backend/vector_store
+/backend/__pycache__
+/backend/vector_store
+/m_asset_poc/venv
+backend/.env
+*.pyc
+/adk
+n8n/.env
+n8n/.env copy
+backend/.env
+etc/.env
+frontend/.env.development
