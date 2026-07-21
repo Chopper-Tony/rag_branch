@@ -1,9 +1,22 @@
-backend/venv
-frontend/node_modules
-/venv
-/backend/vector_store
-/backend/__pycache__
-/backend/vector_store
-/supp
+# Python virtual environments
+venv/
+.venv/
+backend/venv/
+
+# Python cache
+__pycache__/
 *.pyc
+
+# Environment variables (절대 Git에 올리지 않음)
 .env
+*.env
+
+# Vector databases
+backend/vector_store/
+backend/chroma_db/
+
+# Frontend
+frontend/node_modules/
+
+# Misc
+supp/
