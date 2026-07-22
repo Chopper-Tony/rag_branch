@@ -9,13 +9,14 @@ from dotenv import load_dotenv
 
 from typing import Optional, Dict
 import json
+import os
 
 ##########################
 from langchain_core.tools import tool
+from langchain_core.messages import HumanMessage, AIMessage
 from typing import Annotated
 from langchain_core.prompts.chat import ChatPromptTemplate, MessagesPlaceholder
 from langchain.agents import AgentExecutor, create_structured_chat_agent
-from langchain.memory import ConversationBufferMemory
 from langchain.globals import set_verbose, set_debug
 set_verbose(True)
 set_debug(True)
@@ -83,7 +84,10 @@ postrgre_db = PostgreSqlDB()
 # llm = ChatOllama(model="mistral-small:latest")
 # llm = ChatOllama(model="mistral:latest")
 # llm = ChatOllama(model="qwen3:14b")
-llm = ChatOllama(model="cogito:14b")
+llm = ChatOllama(
+    model=os.getenv("OLLAMA_MODEL", "qwen3:8b"),
+    base_url=os.getenv("OLLAMA_BASE_URL", "http://localhost:11434"),
+)
 # llm = ChatOllama(model="mistral-nemo:12b")
 # llm = ChatOllama(model="deepseek-r1:14b")
 
@@ -166,11 +170,16 @@ def get_user_class_progress_info(
     수업진도:{class_progress_data}
     '''
     
-memory = ConversationBufferMemory(
-    memory_key="chat_history",
-    output_key="output",  # 출력 키 명시적 설정
-    return_messages=True
-)
+def build_chat_history(history: list):
+    messages = []
+    for item in history:
+        question = item.get("question")
+        answer = item.get("answer")
+        if question:
+            messages.append(HumanMessage(content=question))
+        if answer:
+            messages.append(AIMessage(content=answer))
+    return messages
 
 agent_user_class = create_structured_chat_agent(
         llm, 
@@ -188,7 +197,6 @@ agent_user_class_executor = AgentExecutor(
     agent=agent_user_class,
     tools=[get_user_class_info],
     handle_parsing_errors=True,
-    memory=memory,
     max_iterations=7,
 )
 
@@ -208,7 +216,6 @@ agent_progress_executor = AgentExecutor(
     agent=agent_progress,
     tools=[get_user_class_progress_info],
     handle_parsing_errors=True,
-    memory=memory,
     max_iterations=7,
 )
 
@@ -246,7 +253,10 @@ async def chat(query: UserQuery):
         answer = None                           # 일단 선언 먼저 필요.
         # 1. 의도 분류 #########################################################
         if not conv["intent"]:                  # 의도 분석 (새로운 대화이거나 분류 불가능한 이전 상태인 경우)
-            intent = chain_intent["INTENT"].invoke({"question": query.question}).strip()
+            if "진도" in query.question:
+                intent = "CHECK_PROGRESS"
+            else:
+                intent = chain_intent["INTENT"].invoke({"question": query.question}).strip()
             
             
             dict_list = [chain_intent, chains_prompt, str_LEARNING_SUPPORT]
@@ -283,13 +293,13 @@ async def chat(query: UserQuery):
             conv["is_reset"] = False
             if conv.get("intent", "") in ("CHECK_PROGRESS") :
                 
-                chat_history = memory.buffer_as_messages
+                chat_history = build_chat_history(conv["history"])
                 if conv["current_step"] == None :
                     response = agent_user_class_executor.invoke({
                         "input": query.question,
                         "chat_history": chat_history,
                     })
-                    if "수업 진도를 체크하고 싶으신가요" in response['output']:   
+                    if "수업정보가 없습니다" not in response['output'] and "우선 자녀분" not in response['output']:
                         conv["current_step"] = "FINAL"      # 수업정보가 있으면 준비 OK 라서 다음 FINAL로 update
 
                 else:
