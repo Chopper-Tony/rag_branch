@@ -1,0 +1,9 @@
+# langmanus관련
+psycopg
+pg
+pgvector
+markdownify
+readabilipy
+browser-use
+sse-starlette
+psycopg2-binary

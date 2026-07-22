@@ -1,0 +1,10 @@
+backend/venv
+frontend/node_modules
+/venv
+/backend/vector_store
+/backend/__pycache__
+/backend/vector_store
+/m_asset_poc/venv
+backend/.env
+*.pyc
+/adk/venv
