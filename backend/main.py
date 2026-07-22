@@ -5,11 +5,11 @@ from pydantic import BaseModel
 from llama_index.core import VectorStoreIndex, StorageContext
 from llama_index.embeddings.huggingface import HuggingFaceEmbedding
 from llama_index.llms.ollama import Ollama
-from llama_index.llms.openrouter import OpenRouter   # [추가] OpenRouter (main/step2 와 동일)
 
 from src.prompt_llamaIndex import prompt
 from dotenv import load_dotenv
 import os
+import psycopg2
 
 from llama_index.core.schema import NodeWithScore          
 from llama_index.core.postprocessor.types import BaseNodePostprocessor
@@ -27,17 +27,57 @@ from typing import Optional
 load_dotenv()
 app = FastAPI()
 
-# llm = Ollama(model="mistral:latest", base_url="http://192.168.1.203:11435", temperature=0.1, request_timeout=360000)
-# llm = Ollama(model="mistral:latest", temperature=0.1, request_timeout=360000)  # 기존: 로컬 Ollama 필요
-# ── [변경] main/step2 처럼 OpenRouter 사용 (키는 .env 의 OPENROUTER_API_KEY) ──
-llm = OpenRouter(
-    api_key=os.getenv("OPENROUTER_API_KEY"),
-    model="openai/gpt-oss-120b:free",
-    # model="deepseek/deepseek-v4-flash",
-    max_tokens=512,
-    temperature=0.2,
-    context_window=8192,
-)
+def ensure_pgvector_available():
+    """Fail fast when the local PostgreSQL server lacks pgvector."""
+    connection = psycopg2.connect(
+        dbname=os.getenv("POSTGRES_DB", "chatbot"),
+        host=os.getenv("POSTGRES_HOST", "localhost"),
+        password=os.getenv("POSTGRES_PASSWORD"),
+        port=os.getenv("DB_PORT", "5432"),
+        user=os.getenv("POSTGRES_USER"),
+    )
+
+    try:
+        with connection:
+            with connection.cursor() as cursor:
+                cursor.execute(
+                    "select exists (select 1 from pg_available_extensions where name = 'vector')"
+                )
+                is_available = cursor.fetchone()[0]
+
+                if not is_available:
+                    raise RuntimeError(
+                        "PostgreSQL pgvector extension is not installed. "
+                        "Install OS package `postgresql-16-pgvector`, then run "
+                        "`CREATE EXTENSION IF NOT EXISTS vector;` in the chatbot DB."
+                    )
+
+                cursor.execute("create extension if not exists vector")
+    finally:
+        connection.close()
+
+
+ensure_pgvector_available()
+
+openrouter_api_key = os.getenv("OPENROUTER_API_KEY")
+
+if openrouter_api_key:
+    from llama_index.llms.openrouter import OpenRouter
+
+    llm = OpenRouter(
+        api_key=openrouter_api_key,
+        model=os.getenv("OPENROUTER_MODEL", "openai/gpt-oss-120b:free"),
+        max_tokens=512,
+        temperature=0.2,
+        context_window=8192,
+    )
+else:
+    llm = Ollama(
+        model=os.getenv("OLLAMA_MODEL", "mistral:latest"),
+        base_url=os.getenv("OLLAMA_BASE_URL", "http://localhost:11434"),
+        temperature=0.1,
+        request_timeout=360000,
+    )
 
 # HuggingFaceEmbeddings 초기화
 embed_model = HuggingFaceEmbedding(model_name="sentence-transformers/all-MiniLM-L6-v2")        
@@ -45,7 +85,7 @@ embed_model = HuggingFaceEmbedding(model_name="sentence-transformers/all-MiniLM-
 
 # Vector Store
 vector_store = PGVectorStore.from_params(
-    database    = os.getenv("POSTGRES_DB", "hycu_dropout"),     # [변경] 로컬 postgres(.env)
+    database    = os.getenv("POSTGRES_DB", "chatbot"),
     host        = os.getenv("POSTGRES_HOST", "localhost"),
     password    = os.getenv("POSTGRES_PASSWORD"),
     port        = os.getenv("DB_PORT", "5432"),

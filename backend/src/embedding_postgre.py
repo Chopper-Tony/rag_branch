@@ -16,6 +16,7 @@ from llama_index.vector_stores.postgres import PGVectorStore
 
 import pandas as pd
 import numpy as np
+import psycopg2
 
 from pathlib import Path
 from datetime import datetime
@@ -108,6 +109,35 @@ def split(docs):
     nodes = indexing.get_nodes_from_documents(docs)                 # Document 객체들을 TextNode 객체로 변환하며 분할
     return nodes
 
+def ensure_pgvector_available():
+    """PostgreSQL 서버에 pgvector 확장이 설치되어 있는지 먼저 확인."""
+    connection = psycopg2.connect(
+        dbname=os.getenv("POSTGRES_DB", "chatbot"),
+        host=os.getenv("POSTGRES_HOST", "localhost"),
+        password=os.getenv("POSTGRES_PASSWORD"),
+        port=os.getenv("DB_PORT", "5432"),
+        user=os.getenv("POSTGRES_USER"),
+    )
+
+    try:
+        with connection:
+            with connection.cursor() as cursor:
+                cursor.execute(
+                    "select exists (select 1 from pg_available_extensions where name = 'vector')"
+                )
+                is_available = cursor.fetchone()[0]
+
+                if not is_available:
+                    raise RuntimeError(
+                        "PostgreSQL pgvector extension is not installed. "
+                        "Install OS package `postgresql-16-pgvector`, then run "
+                        "`CREATE EXTENSION IF NOT EXISTS vector;` in the chatbot DB."
+                    )
+
+                cursor.execute("create extension if not exists vector")
+    finally:
+        connection.close()
+
 def is_doc(obj):
     if isinstance(obj, Document):       # vector_index  pdf 파일 대상.
         return True
@@ -118,7 +148,7 @@ def is_doc(obj):
 def create_index(docs, schema_name="public", table_name="tmp"):
     """PostgreSQL 벡터 저장소 생성 및 문서 인덱싱"""
     vector_store = PGVectorStore.from_params(   # PostgreSQL 벡터 저장소 설정
-        database    = os.getenv("POSTGRES_DB", "hycu_dropout"),     # [변경] 로컬 postgres(.env)
+        database    = os.getenv("POSTGRES_DB", "chatbot"),
         host        = os.getenv("POSTGRES_HOST", "localhost"),
         password    = os.getenv("POSTGRES_PASSWORD"),
         port        = os.getenv("DB_PORT", "5432"),
@@ -156,6 +186,7 @@ def create_index(docs, schema_name="public", table_name="tmp"):
         return None
 if __name__ == "__main__":
     try:
+        ensure_pgvector_available()
         file_path = Path("../data").resolve()
         docs = load_files(file_path)            # file을 parsing 한 docs로 변환
         nodes = split(docs)                     # parsing 한 docs를 split
@@ -169,5 +200,6 @@ if __name__ == "__main__":
             
     except Exception as e:
         print("Embedding Postgre create_vector_store Exception:", str(e))
+        raise
 
      
