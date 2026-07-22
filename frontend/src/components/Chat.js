@@ -39,7 +39,7 @@ const Chat = () => {
         messages: toApiMessages(nextMessages),
         conversation_id: conversationId,
         debug: false,
-        deep_thinking_mode: false,
+        deep_thinking_mode: true,
         search_before_planning: false,
       });
       if (response.data?.conversation_id) {

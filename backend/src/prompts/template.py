@@ -25,4 +25,6 @@ def apply_prompt_template(prompt_name: str, state: AgentState) -> list:
         input_variables=["CURRENT_TIME"],
         template=template,
     ).format(CURRENT_TIME=datetime.now().strftime("%a %b %d %Y %H:%M:%S %z"), **state)
+    if os.getenv("OLLAMA_MODEL", "").startswith("qwen3"):
+        system_prompt = "/no_think\n" + system_prompt
     return [{"role": "system", "content": system_prompt}] + state["messages"]
